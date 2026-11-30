@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#050505" />
+<title>My brain at 2 AM</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: #050505; color: #f7f7f7; }
+  body { font-family: Arial, Helvetica, sans-serif; overflow-x: hidden; }
+  .page { min-height: 100svh; display: flex; flex-direction: column; align-items: center; padding: 8vh 14px 5vh; }
+  .heading { text-align: center; position: relative; z-index: 2; min-height: 92px; }
+  h1 { margin: 0; font-size: clamp(27px, 5vw, 48px); line-height: .98; letter-spacing: -1.5px; font-weight: 950; }
+  .subtitle { margin: 6px 0 0; color: #f1ed00; font-size: clamp(13px, 2.2vw, 19px); line-height: 1.2; }
+  .title2 { display: none; }
+  .stage { width: min(100%, 980px); height: min(72vh, 760px); min-height: 360px; margin-top: 22px; position: relative; display: grid; place-items: center; }
+  canvas { display: block; width: 100%; height: 100%; image-rendering: auto; }
+  .hint { position: fixed; bottom: 22px; left: 18px; color: #777; font-size: 11px; letter-spacing: .2px; }
+  @media (max-width: 600px) {
+    .page { padding-top: 9vh; }
+    .stage { height: 68vh; min-height: 320px; margin-top: 10px; }
+    .hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="heading">
+    <div class="title1">
+      <h1>My brain at 2 AM</h1>
+      <p class="subtitle">let's do something unnecessary</p>
+    </div>
+    <div class="title2">
+      <h1>And somehow...</h1>
+      <p class="subtitle">it turned out kinda cool</p>
+    </div>
+  </header>
+  <section class="stage" aria-label="Animated ASCII portrait">
+    <canvas id="art"></canvas>
+  </section>
+</main>
+<div class="hint">Touch / move to scatter the portrait</div>
+<script>
+(() => {
+  const canvas = document.getElementById('art');
+  const ctx = canvas.getContext('2d', { alpha: false });
+  const title1 = document.querySelector('.title1');
+  const title2 = document.querySelector('.title2');
+
+  let photo = new Image();
+  let loaded = false;
+  let startTime = performance.now();
+  let imageData = null;
+  let sampleW = 150, sampleH = 150;
+  let cells = [];
+  let raf = 0;
+  const pointer = { x: -9999, y: -9999, active: false };
+  const repelRadius = 105;
+  function movePointer(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = clientX - rect.left;
+    pointer.y = clientY - rect.top;
+    pointer.active = true;
+  }
+  canvas.addEventListener('pointermove', e => movePointer(e.clientX, e.clientY));
+  canvas.addEventListener('pointerdown', e => movePointer(e.clientX, e.clientY));
+  canvas.addEventListener('pointerup', () => { pointer.active = false; });
+  canvas.addEventListener('pointercancel', () => { pointer.active = false; });
+  canvas.addEventListener('pointerleave', () => { pointer.active = false; });
+
+  // Add your own portrait to this folder and name it photo.jpg.
+  photo.onload = () => { loaded = true; prepareImage(); };
+  photo.onerror = () => { loaded = false; drawPlaceholder(); };
+  photo.src = 'photo.jpg';
+
+  function fitCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    prepareImage();
+  }
+
+  function prepareImage() {
+    if (!loaded || !canvas.clientWidth || !canvas.clientHeight) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    // Character cells are slightly taller than wide; compensate for portrait proportions.
+    const cols = Math.max(70, Math.min(190, Math.floor(w / 5.2)));
+    const rows = Math.max(50, Math.min(180, Math.floor(h / 7.2)));
+    sampleW = cols; sampleH = rows;
+    const off = document.createElement('canvas');
+    off.width = cols; off.height = rows;
+    const octx = off.getContext('2d', { willReadFrequently: true });
+    octx.fillStyle = '#000'; octx.fillRect(0,0,cols,rows);
+
+    // Cover crop, centered on the photo.
+    const scale = Math.max(cols / photo.width, rows / photo.height);
+    const sw = photo.width * scale, sh = photo.height * scale;
+    octx.drawImage(photo, (cols-sw)/2, (rows-sh)/2, sw, sh);
+    imageData = octx.getImageData(0,0,cols,rows).data;
+    cells = [];
+    const chars = "  .,:;+=*xX#%@";
+    for (let y=0; y<rows; y++) {
+      for (let x=0; x<cols; x++) {
+        const i=(y*cols+x)*4;
+        const r=imageData[i], g=imageData[i+1], b=imageData[i+2];
+        let bright=(r*.299+g*.587+b*.114)/255;
+        // Slight contrast boost for a crisp monochrome, dotted portrait.
+        bright=Math.max(0,Math.min(1,(bright-.34)*1.65));
+        const noise=(Math.random()-.5)*.15;
+        const value=Math.max(0,Math.min(1,bright+noise));
+        const ci=Math.floor(value*(chars.length-1));
+        cells.push({x,y,char:chars[ci],brightness:value,seed:Math.random(),dx:0,dy:0,vx:0,vy:0});
+      }
+    }
+  }
+
+  function drawPlaceholder() {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    ctx.fillStyle='#050505'; ctx.fillRect(0,0,w,h);
+    ctx.fillStyle='#333'; ctx.textAlign='center'; ctx.font='14px monospace';
+    ctx.fillText('Add your photo as photo.jpg',w/2,h/2);
+  }
+
+  function render(now) {
+    const elapsed=(now-startTime)/1000;
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    ctx.fillStyle='#050505'; ctx.fillRect(0,0,w,h);
+
+    // Video-style title change.
+    if (elapsed < 4.3) {
+      title1.style.display='block'; title2.style.display='none';
+    } else {
+      title1.style.display='none'; title2.style.display='block';
+    }
+
+    if (!loaded || !imageData || !cells.length) {
+      drawPlaceholder();
+      raf=requestAnimationFrame(render); return;
+    }
+
+    const cols=sampleW, rows=sampleH;
+    const cellW=w/cols, cellH=h/rows;
+    const reveal=Math.max(0,Math.min(1,(elapsed-4.5)/5.5));
+    const fontSize=Math.max(5,Math.min(13,cellW*1.05));
+    ctx.font=`${fontSize}px "Courier New", monospace`;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+
+    // Tiny drifting glints before the portrait assembles.
+    const scatterCount=Math.floor(2200*(1-reveal));
+    for(let i=0;i<scatterCount;i++){
+      const x=Math.random()*w, y=Math.random()*h;
+      ctx.fillStyle=`rgba(235,235,235,${Math.random()*.38})`;
+      ctx.fillRect(x,y,1.1,1.1);
+    }
+
+    for(const c of cells){
+      if(c.brightness < .055) continue;
+      const progress=(c.seed*.35 + (c.y/rows)*.25 + reveal*.8);
+      if(progress>reveal && elapsed<10.5) continue;
+      const alpha=Math.min(.98,c.brightness*(.48+reveal*.62));
+      ctx.fillStyle=`rgba(245,245,245,${alpha})`;
+      const homeX=(c.x+.5)*cellW, homeY=(c.y+.5)*cellH;
+      const px=homeX+c.dx, py=homeY+c.dy;
+      const dx=px-pointer.x, dy=py-pointer.y;
+      const dist=Math.sqrt(dx*dx+dy*dy) || 0.01;
+      if(pointer.active && dist<repelRadius) {
+        const force=(1-dist/repelRadius)*9;
+        c.vx += (dx/dist)*force;
+        c.vy += (dy/dist)*force;
+      }
+      // Smooth spring back to the portrait's original position.
+      c.vx += -c.dx*0.075; c.vy += -c.dy*0.075;
+      c.vx *= 0.82; c.vy *= 0.82;
+      c.dx += c.vx; c.dy += c.vy;
+      let ch=c.char;
+      if(reveal>.55 && c.brightness>.62 && c.seed>.82) ch='█';
+      ctx.fillText(ch,homeX+c.dx,homeY+c.dy);
+    }
+
+    // Very subtle final glow.
+    if(reveal>.92){
+      const grad=ctx.createRadialGradient(w/2,h/2,Math.min(w,h)*.15,w/2,h/2,Math.min(w,h)*.7);
+      grad.addColorStop(0,'rgba(255,255,255,.025)');
+      grad.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=grad; ctx.fillRect(0,0,w,h);
+    }
+    raf=requestAnimationFrame(render);
+  }
+
+  window.addEventListener('resize',fitCanvas);
+  fitCanvas();
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>
